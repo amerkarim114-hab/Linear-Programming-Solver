@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amer Karim — Linear Programming Solver (two variables)</title>
+<style>
+:root{--bg:#0f1117;--card:#171a23;--line:#2a2f3d;--txt:#e8eaf0;--dim:#9aa3b5;--acc:#4da3ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:26px 20px 8px;max-width:920px;margin:0 auto}
+h1{font-size:22px;margin:0 0 6px}
+header p{color:var(--dim);margin:0;font-size:14px}
+main{max-width:920px;margin:0 auto;padding:10px 20px 40px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{font-size:16px;margin:0 0 4px}
+.hint{color:var(--dim);font-size:13px;margin:0 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:8px}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--dim);gap:4px}
+input,select{background:#0d1017;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:15px;width:130px}
+input.wide{width:220px}
+button{background:var(--acc);color:#08101c;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer}
+.out{margin-top:12px;font-size:15px}
+.out table{border-collapse:collapse;width:100%}
+.out td{padding:5px 8px;border-bottom:1px solid var(--line)}
+.out td:first-child{color:var(--dim);width:42%}
+.err{color:#ff8a8a}
+footer{max-width:920px;margin:0 auto;padding:0 20px 30px;color:var(--dim);font-size:13px}
+canvas{width:100%;max-width:840px;background:#0d1017;border:1px solid #2a2f3d;border-radius:10px;display:block;margin-top:12px}
+textarea{background:#0d1017;border:1px solid #2a2f3d;color:#e8eaf0;border-radius:8px;padding:8px 10px;font:15px/1.5 ui-monospace,Menlo,monospace;width:100%;max-width:360px}
+.small{color:#9aa3b5;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Linear Programming Solver (two variables)</h1>
+  <p>Type the constraints of a two-variable linear programming problem, see the feasible region drawn with its corner points, and get the best value of the objective. Built by Amer Karim for the applied maths unit.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Solve and plot a two-variable problem</h2>
+    <p class="hint">Type one constraint per line, with <=, >= or =. The corners of the shaded region are listed with the objective at each one.</p>
+    <div class="row">
+      <label>Constraints<textarea id="cons" rows="5">x + y <= 4
+x <= 2
+y <= 3</textarea></label>
+      <label>Objective x coefficient<input id="op" type="number" value="3" step="any"></label>
+      <label>Objective y coefficient<input id="oq" type="number" value="2" step="any"></label>
+      <label>Direction<select id="osense"><option value="max">maximise</option><option value="min">minimise</option></select></label>
+      <label>x >= 0 and y >= 0<select id="ononneg"><option value="1">yes</option><option value="0">no</option></select></label>
+      <button id="btnSolve">Solve and plot</button>
+    </div>
+    <div class="out" id="outSolve"></div>
+    <canvas id="plot" width="840" height="460"></canvas>
+  </section>
+  <section class="card">
+    <h2>2. Check one point</h2>
+    <p class="hint">See whether a point is inside the region, and which constraint it breaks if it is not.</p>
+    <div class="row">
+      <label>x<input id="px" type="number" value="1" step="any"></label>
+      <label>y<input id="py" type="number" value="1" step="any"></label>
+      <button id="btnPoint">Check the point</button>
+    </div>
+    <div class="out" id="outPoint"></div>
+  </section>
+  <section class="card">
+    <h2>3. How the constraints were read</h2>
+    <p class="hint">Useful when a line does not come out as expected.</p>
+    <div class="row">
+      <button id="btnParse">Show what it read</button>
+    </div>
+    <div class="out" id="outParse"></div>
+  </section>
+</main>
+<footer>Amer Karim · linear programming in two variables · corners are found by intersecting every pair of boundary lines and keeping the points that satisfy every constraint. Unbounded and empty regions are reported as such.</footer>
+<script src="lib.js"></script>
+<script>
+function $(id){ return document.getElementById(id); }
+function num(id){ var v = $(id).value; if (String(v).trim() === '') return NaN; return Number(v); }
+function fmt(v, dp){
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  var p = Math.pow(10, dp === undefined ? 4 : dp), r = Math.round(v * p) / p;
+  if (Object.is(r, -0)) r = 0;
+  return String(r);
+}
+function table(el, pairs){
+  var h = '<table>';
+  for (var i = 0; i < pairs.length; i++) h += '<tr><td>' + pairs[i][0] + '</td><td>' + pairs[i][1] + '</td></tr>';
+  el.innerHTML = h + '</table>';
+}
+function fail(el, m){ el.innerHTML = '<span class="err">' + m + '</span>'; }
+
+var CONS = 'x + y <= 4\nx <= 2\ny <= 3';
+function consText(){ return String($('cons').value); }
+$('btnSolve').onclick = function(){
+  var r = LPLib.solve(consText(), num('op'), num('oq'), $('osense').value, $('ononneg').value === '1');
+  if (!r.ok) { fail($('outSolve'), r.reason); return; }
+  if (!r.vertices.length) {
+    if (r.unbounded) { fail($('outSolve'), 'The region runs off to infinity and the objective keeps improving, so there is no best value. Add a constraint that closes the region.'); }
+    else { fail($('outSolve'), 'The region has no corner points (it is a strip or a half plane), so this tool cannot pin the best point down. Add constraints that close the region.'); }
+    drawLP(r);
+    return;
+  }
+  var h = '<table><tr><td><b>Corner</b></td><td><b>x</b></td><td><b>y</b></td><td><b>Objective</b></td></tr>';
+  for (var i = 0; i < r.vertices.length; i++) {
+    var v = r.vertices[i], val = r.p * v.x + r.q * v.y;
+    var mark = (Math.abs(val - r.bestVal) < 1e-9) ? ' <span style="color:#4ade80">best</span>' : '';
+    h += '<tr><td>' + (i + 1) + '</td><td>' + fmt(v.x, 4) + '</td><td>' + fmt(v.y, 4) + '</td><td>' + fmt(val, 4) + mark + '</td></tr>';
+  }
+  $('outSolve').innerHTML = h + '</table>';
+  var tail = [['Objective', ($('osense').value === 'min' ? 'minimise ' : 'maximise ') + LPLib.objectiveText(r.p, r.q)],
+    ['Best value', fmt(r.bestVal, 4)],
+    ['Reached at', r.best.map(function (b) { return '(' + fmt(b.x, 4) + ', ' + fmt(b.y, 4) + ')'; }).join(' and ')],
+    ['Corner points found', String(r.vertices.length)]];
+  if (r.unbounded) tail.push(['Watch out', 'the region is open in a direction that also improves the objective, so check the constraints']);
+  $('outSolve').innerHTML += '<table>' + tail.map(function (p) { return '<tr><td>' + p[0] + '</td><td>' + p[1] + '</td></tr>'; }).join('') + '</table>';
+  drawLP(r);
+};
+$('btnPoint').onclick = function(){
+  var r = LPLib.checkPoint(consText(), num('px'), num('py'), $('ononneg').value === '1');
+  if (!r.ok) { fail($('outPoint'), r.reason); return; }
+  var rows = [['Point', '(' + fmt(num('px'), 4) + ', ' + fmt(num('py'), 4) + ')'],
+    ['Constraints checked', String(r.count)],
+    ['Inside the region', r.feasible ? '<span style="color:#4ade80">yes</span>' : '<span style="color:#ff8a8a">no</span>']];
+  if (!r.feasible) rows.push(['Broken by', r.violations.join('; ')]);
+  table($('outPoint'), rows);
+};
+$('btnParse').onclick = function(){
+  var p = LPLib.parseAll(consText());
+  if (p.bad.length) { fail($('outParse'), p.bad.join('; ')); return; }
+  if (!p.constraints.length) { fail($('outParse'), 'No constraints typed.'); return; }
+  var h = '<table><tr><td><b>As typed</b></td><td><b>Read as</b></td></tr>';
+  for (var i = 0; i < p.constraints.length; i++) {
+    var k = p.constraints[i];
+    h += '<tr><td>' + k.text + '</td><td>' + fmt(k.a, 4) + 'x ' + (k.b < 0 ? '− ' + fmt(-k.b, 4) : '+ ' + fmt(k.b, 4)) + 'y ' + k.op + ' ' + fmt(k.c, 4) + '</td></tr>';
+  }
+  $('outParse').innerHTML = h + '</table>';
+};
+function drawLP(r){
+  var c = $('plot'); if (!c || !c.getContext) return;
+  var g = c.getContext('2d'), W = 840, H = 460;
+  g.clearRect(0, 0, W, H);
+  var maxX = 1, maxY = 1, i;
+  for (i = 0; i < r.vertices.length; i++) { maxX = Math.max(maxX, r.vertices[i].x); maxY = Math.max(maxY, r.vertices[i].y); }
+  maxX = maxX * 1.35 + 1; maxY = maxY * 1.35 + 1;
+  function sx(x) { return 60 + (x / maxX) * (W - 100); }
+  function sy(y) { return H - 50 - (y / maxY) * (H - 100); }
+  g.strokeStyle = '#2a2f3d'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(60, 50); g.lineTo(60, H - 50); g.lineTo(W - 40, H - 50); g.stroke();
+  g.fillStyle = '#9aa3b5'; g.font = '13px system-ui';
+  g.fillText('x', W - 40, H - 30); g.fillText('y', 40, 55);
+  var cols = ['#4da3ff', '#fbbf24', '#a78bfa', '#4ade80', '#f472b6', '#38bdf8'];
+  for (i = 0; i < r.rows.length; i++) {
+    var row = r.rows[i];
+    g.strokeStyle = cols[i % cols.length]; g.lineWidth = 1.5;
+    g.beginPath();
+    if (Math.abs(row.b) > 1e-9) { g.moveTo(sx(0), sy(row.c / row.b)); g.lineTo(sx(maxX), sy((row.c - row.a * maxX) / row.b)); }
+    else if (Math.abs(row.a) > 1e-9) { g.moveTo(sx(row.c / row.a), sy(0)); g.lineTo(sx(row.c / row.a), sy(maxY)); }
+    g.stroke();
+  }
+  if (r.vertices.length > 2) {
+    var cx = 0, cy = 0;
+    for (i = 0; i < r.vertices.length; i++) { cx += r.vertices[i].x; cy += r.vertices[i].y; }
+    cx /= r.vertices.length; cy /= r.vertices.length;
+    var sorted = r.vertices.slice().sort(function (a, b) { return Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx); });
+    g.fillStyle = 'rgba(77,163,255,0.16)';
+    g.beginPath(); g.moveTo(sx(sorted[0].x), sy(sorted[0].y));
+    for (i = 1; i < sorted.length; i++) g.lineTo(sx(sorted[i].x), sy(sorted[i].y));
+    g.closePath(); g.fill();
+  }
+  for (i = 0; i < r.vertices.length; i++) {
+    var v = r.vertices[i];
+    g.fillStyle = '#e8eaf0';
+    g.beginPath(); g.arc(sx(v.x), sy(v.y), 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#9aa3b5';
+    g.fillText('(' + fmt(v.x, 2) + ', ' + fmt(v.y, 2) + ')', sx(v.x) + 7, sy(v.y) - 7);
+  }
+  if (r.best && r.best.length) {
+    g.fillStyle = '#4ade80';
+    for (i = 0; i < r.best.length; i++) { g.beginPath(); g.arc(sx(r.best[i].x), sy(r.best[i].y), 7, 0, Math.PI * 2); g.fill(); }
+  }
+}
+$('btnSolve').onclick(); $('btnParse').onclick();
+
+</script>
+</body>
+</html>
